@@ -16,7 +16,7 @@ Each agent's `description` already says when to use it; the Agent tool routes on
 | reviewer | opus | read-only; spec conformance, gap settling, claim verification |
 | embedded-firmware-engineer, controls-engineer, comms-integration-engineer, hil-test-engineer | sonnet | drone projects only; install per project |
 
-Skills run in the main session: `orchestrate`, `brief-intake`, `product-critique`, `split-and-brief`, `parallel-build`, `e2e-verify` (forks a `tester`), `jules-delegation`, `marketing-strategy`, `hardware-review`. Skills heads and executors use: `backlog-delegation`, `code-standards-gate`, `parallel-build` §3, `executor-base`.
+Skills run in the main session: `orchestrate`, `brief-intake`, `product-critique`, `split-and-brief`, `parallel-build`, `e2e-verify` (forks a `tester`), `marketing-strategy`, `hardware-review`. Skills heads and executors use: `backlog-delegation`, `code-standards-gate`, `parallel-build` §3, `executor-base`.
 
 ## Pipelines
 - **Feature:** `product-critique` → `brief-intake` → `ux-designer` → `ui-designer` → `software-developer` → `tester` (or `checker` + `plan.py judge`) → `memories-writer`

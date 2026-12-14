@@ -19,7 +19,6 @@ Invoke a skill when you reach its step, never ahead. Don't Read files under `age
 | Plan as data | `parallel-build` | Track 3, or Track 2 with 6+ items |
 | You act as head | `backlog-delegation`, `code-standards-gate` | Track 2 |
 | End-to-end check | `e2e-verify` | Track 3, multi-component Track 2 |
-| Cloud delegation | `jules-delegation` | the user chose Jules for a module |
 
 Subagents load their own: heads preload `backlog-delegation` and `code-standards-gate` (plus `parallel-build` only if their brief names a plan dir); executors preload `executor-base` plus any skill their brief names. A brief names a skill only if the item needs it. Never tell a subagent to read the skills or the README.
 

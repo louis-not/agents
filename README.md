@@ -12,7 +12,7 @@ Base prompts, skills and specialist roles for running Claude Code as a three-tie
 
 ## Layout
 - `agents/`: things that need their own context, tools or model: the head, builder roles, and the read-only `checker`, `reviewer` and `troubleshooter`. [index.md](agents/index.md) has the agent-vs-skill rule, pipelines and hard routing rules.
-- `skills/`: procedures and knowledge applied in place. Main session: `orchestrate`, `brief-intake`, `product-critique`, `split-and-brief`, `parallel-build`, `e2e-verify` (forks a `tester`), `jules-delegation` (with its Jules prompts), `marketing-strategy`, `hardware-review`. Heads and executors: `backlog-delegation`, `code-standards-gate`, `executor-base`.
+- `skills/`: procedures and knowledge applied in place. Main session: `orchestrate`, `brief-intake`, `product-critique`, `split-and-brief`, `parallel-build`, `e2e-verify` (forks a `tester`), `marketing-strategy`, `hardware-review`. Heads and executors: `backlog-delegation`, `code-standards-gate`, `executor-base`.
 - `prompts/CLAUDE.md`: the global base, kept small because every subagent loads it on every turn.
 - `scripts/`: `gate-runner.sh` (one-turn quality gate), `plan.py` (plan engine; self-tests in `test_plan.py`).
 
@@ -25,7 +25,7 @@ ln -sf $R/prompts/CLAUDE.md ~/.claude/CLAUDE.md
 for s in $R/skills/*/; do ln -sfn "$s" ~/.claude/skills/$(basename "$s"); done
 ```
 
-Per project, link only the roles and skills it uses, then start a fresh session. Agent types load at start, preloaded skills must be discoverable by name, and every installed skill's description is paid in every session, so leave out domain skills the project doesn't need (`marketing-strategy`, `hardware-review`, `jules-delegation`):
+Per project, link only the roles and skills it uses, then start a fresh session. Agent types load at start, preloaded skills must be discoverable by name, and every installed skill's description is paid in every session, so leave out domain skills the project doesn't need (`marketing-strategy`, `hardware-review`):
 
 ```bash
 mkdir -p .claude/agents .claude/skills
@@ -73,10 +73,3 @@ python3 -m unittest discover -s agents/scripts -p 'test_plan.py'   # after editi
 
 ## Editing
 Edit files here; the links make changes live. Each piece has one source: no prompt is copied into another file. After editing `scripts/plan.py`, run its self-tests.
-
-## Jules Delegation (Google Cloud async coding agent)
-Modules that are self-contained and testable from a GitHub clone can be dispatched to Jules via `jules-delegation`:
-- Uses Jules REST API (`agents/scripts/jules_api.py`) with `automationMode: AUTO_CREATE_PR`.
-- Jules prompts live in `skills/jules-delegation/prompts/*.jules.md`.
-- Head orchestrator / Main orchestrator (AGY) reviews each opened PR, runs `code-standards-gate`, and merges to the feature integration branch.
-
