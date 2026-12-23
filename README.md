@@ -28,13 +28,20 @@ Zero external dependencies, idempotent, auto-detects repo root:
 # Install into a custom directory (creates AGENTS.md, agents/, skills/)
 ./scripts/install.sh --target /path/to/dir
 
+# List available OpenCode models & current tier/agent mappings
+./scripts/install.sh --list-models
+
+# Persist OpenCode model mappings (tier or per-agent; KEY= clears to inherit)
+./scripts/install.sh --set-model sonnet=anthropic/claude-sonnet-5-5#high --set-model tester=opencode/deepseek-v4.1-flash-free
+./scripts/install.sh --configure-models   # interactive tier picker
+
 # Pack options: core (default, lean) | embedded | domain | all
-# Uninstall symlinks pointing into this repo:
+# Uninstall symlinks pointing into this repo (preserves agents-models.json):
 ./scripts/install.sh --tool all --uninstall
 ```
 
 Tool target layouts:
-- `opencode`: `~/.config/opencode/{AGENTS.md, agents/*.md, skills/*/}`
+- `opencode`: `~/.config/opencode/{AGENTS.md, agents/*.md, skills/*/}` — agents are generated as native V2 subagents (`mode: subagent`, read-only permissions for `checker`/`reviewer`/`risk-auditor`/`troubleshooter`, no delegation outside `head-orchestrator`, strict per-agent `skill` permissions denying `*` and allowing only matched role skills). Models are validated against `opencode models` (use `--allow-unknown-models` to bypass) and persisted in `~/.config/opencode/agents-models.json` (also supports optional `"skills": {"<role>": [...]}` overrides). Resolution precedence: CLI `--model-<tier>` > `OPENCODE_MODEL_<TIER>` env > `agents-models.json` `agents[role]` > `tiers[tier]` > inherit parent session model. Also links `~/.agents/{scripts,agents}` so skill script paths resolve globally.
 - `kilocode`: `~/.kilocode/{rules/global.md, skills/*/}` and `~/.config/kilo/{agent/*.md, skills/*/}`
 - `claude`: `~/.claude/{CLAUDE.md, agents/*.md, skills/*/}`
 - `antigravity`: `~/.gemini/config/{GLOBAL.md, agents/*.md, skills/*/}`
@@ -63,4 +70,5 @@ Before merging/applying to `main`, `master`, or production branches, `merge-risk
 ```bash
 python3 -m unittest discover -s scripts -p 'test_plan.py'
 python3 -m unittest discover -s scripts -p 'test_cve_scan.py'
+python3 -m unittest discover -s scripts -p 'test_sync_opencode.py'
 ```

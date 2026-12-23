@@ -11,6 +11,11 @@ TARGET_DIR=""
 PACKS="core"
 DRY_RUN=false
 UNINSTALL=false
+LIST_MODELS=false
+CONFIGURE_MODELS=false
+ALLOW_UNKNOWN_MODELS=false
+MODELS_CONFIG=""
+SET_MODELS=()
 
 EMBEDDED_AGENTS="embedded-firmware-engineer controls-engineer comms-integration-engineer hil-test-engineer"
 EMBEDDED_SKILLS="hardware-review"
@@ -25,6 +30,11 @@ Options:
   --target <dir>                                     Custom target dir (AGENTS.md, agents/, skills/)
   --home <dir>                                       Override $HOME (for isolated/temp testing)
   --packs <core|all|embedded|domain>                 Pack selection (default: core)
+  --list-models                                      List OpenCode models & current agent mappings
+  --set-model <tier|agent>=<model>                   Persist OpenCode model mapping (repeatable; KEY= clears)
+  --configure-models                                 Interactively pick OpenCode tier models
+  --models-config <path>                             Override OpenCode agents-models.json path
+  --allow-unknown-models                             Skip live `opencode models` membership check
   --dry-run                                          Print planned actions without writing
   --uninstall                                        Remove symlinks pointing into this repo
   -h, --help                                         Show this help
@@ -45,6 +55,18 @@ while [ $# -gt 0 ]; do
     --packs)
       [ $# -ge 2 ] || { echo "Error: --packs requires an argument" >&2; exit 1; }
       PACKS="$2"; shift 2 ;;
+    --list-models)
+      LIST_MODELS=true; shift ;;
+    --set-model)
+      [ $# -ge 2 ] || { echo "Error: --set-model requires an argument" >&2; exit 1; }
+      SET_MODELS+=("$2"); shift 2 ;;
+    --configure-models)
+      CONFIGURE_MODELS=true; shift ;;
+    --models-config)
+      [ $# -ge 2 ] || { echo "Error: --models-config requires an argument" >&2; exit 1; }
+      MODELS_CONFIG="$2"; shift 2 ;;
+    --allow-unknown-models)
+      ALLOW_UNKNOWN_MODELS=true; shift ;;
     --dry-run)
       DRY_RUN=true; shift ;;
     --uninstall)
@@ -56,8 +78,17 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ -z "$TOOL" ] && [ -z "$TARGET_DIR" ]; then
-  echo "Error: specify --tool <opencode|kilocode|claude|antigravity|all> or --target <dir>" >&2
+if [ -z "$MODELS_CONFIG" ]; then
+  MODELS_CONFIG="$TARGET_HOME/.config/opencode/agents-models.json"
+fi
+
+HAS_MODEL_ACTION=false
+if [ "$LIST_MODELS" = true ] || [ "$CONFIGURE_MODELS" = true ] || [ "${#SET_MODELS[@]}" -gt 0 ]; then
+  HAS_MODEL_ACTION=true
+fi
+
+if [ -z "$TOOL" ] && [ -z "$TARGET_DIR" ] && [ "$HAS_MODEL_ACTION" = false ]; then
+  echo "Error: specify --tool <opencode|kilocode|claude|antigravity|all>, --target <dir>, or a model option (--list-models|--set-model|--configure-models)" >&2
   usage >&2
   exit 1
 fi
@@ -150,6 +181,43 @@ uninstall_dir_links() {
   done
 }
 
+uninstall_managed_files() {
+  local dir="$1"
+  [ -d "$dir" ] || return 0
+  local entry
+  for entry in "$dir"/*.md; do
+    [ -f "$entry" ] || continue
+    if grep -Fq "# managed-by: $REPO_ROOT" "$entry"; then
+      if [ "$DRY_RUN" = true ]; then
+        echo "[dry-run] rm $entry"
+      else
+        rm "$entry"
+        echo "removed: $entry"
+      fi
+    fi
+  done
+}
+
+install_runtime_links() {
+  local runtime="$TARGET_HOME/.agents"
+  ensure_dir "$runtime"
+  local item dst
+  for item in scripts agents; do
+    dst="$runtime/$item"
+    if [ -e "$dst" ] && [ ! -L "$dst" ]; then
+      echo "skip: $dst exists and is not a symlink"
+      continue
+    fi
+    link_item "$REPO_ROOT/$item" "$dst"
+  done
+}
+
+uninstall_runtime_links() {
+  local runtime="$TARGET_HOME/.agents"
+  unlink_if_repo "$runtime/scripts"
+  unlink_if_repo "$runtime/agents"
+}
+
 install_agents_into() {
   local dst_dir="$1"
   ensure_dir "$dst_dir"
@@ -177,16 +245,76 @@ install_skills_into() {
   done
 }
 
+install_opencode_agents_into() {
+  local dst_dir="$1"
+  ensure_dir "$dst_dir"
+  local roles=() f base name
+  for f in "$REPO_ROOT"/agents/*.md; do
+    [ -f "$f" ] || continue
+    base="$(basename "$f")"
+    name="${base%.md}"
+    if include_agent "$name"; then
+      roles+=("$name")
+    fi
+  done
+  local cmd=(
+    python3 "$REPO_ROOT/scripts/sync-opencode-agents.py"
+    --src "$REPO_ROOT/agents"
+    --dst "$dst_dir"
+    --models-config "$MODELS_CONFIG"
+    --roles "${roles[@]}"
+  )
+  if [ "$ALLOW_UNKNOWN_MODELS" = true ]; then
+    cmd+=(--allow-unknown-models)
+  fi
+  if [ "$DRY_RUN" = true ]; then
+    echo "[dry-run] ${cmd[*]}"
+  else
+    "${cmd[@]}"
+  fi
+}
+
+run_opencode_model_actions() {
+  local cmd=(
+    python3 "$REPO_ROOT/scripts/sync-opencode-agents.py"
+    --src "$REPO_ROOT/agents"
+    --models-config "$MODELS_CONFIG"
+  )
+  if [ "$ALLOW_UNKNOWN_MODELS" = true ]; then
+    cmd+=(--allow-unknown-models)
+  fi
+  if [ "${#SET_MODELS[@]}" -gt 0 ]; then
+    local spec
+    for spec in "${SET_MODELS[@]}"; do
+      cmd+=(--set-model "$spec")
+    done
+  fi
+  if [ "$CONFIGURE_MODELS" = true ]; then
+    cmd+=(--configure-models)
+  fi
+  if [ "$LIST_MODELS" = true ]; then
+    cmd+=(--list-models)
+  fi
+  if [ "$DRY_RUN" = true ]; then
+    echo "[dry-run] ${cmd[*]}"
+  else
+    "${cmd[@]}"
+  fi
+}
+
 handle_opencode() {
   local base="$TARGET_HOME/.config/opencode"
   if [ "$UNINSTALL" = true ]; then
     unlink_if_repo "$base/AGENTS.md"
     uninstall_dir_links "$base/agents"
+    uninstall_managed_files "$base/agents"
     uninstall_dir_links "$base/skills"
+    uninstall_runtime_links
   else
     link_item "$REPO_ROOT/prompts/GLOBAL.md" "$base/AGENTS.md"
-    install_agents_into "$base/agents"
+    install_opencode_agents_into "$base/agents"
     install_skills_into "$base/skills"
+    install_runtime_links
   fi
 }
 
@@ -287,6 +415,10 @@ handle_target() {
     install_skills_into "$base/skills"
   fi
 }
+
+if [ "$HAS_MODEL_ACTION" = true ]; then
+  run_opencode_model_actions
+fi
 
 if [ -n "$TOOL" ]; then
   case "$TOOL" in
