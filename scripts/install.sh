@@ -220,16 +220,58 @@ handle_claude() {
 }
 
 handle_antigravity() {
-  local base="$TARGET_HOME/.gemini/config"
+  local gemini_dir="$TARGET_HOME/.gemini"
+  local config_dir="$gemini_dir/config"
+  local skills_dir="$config_dir/skills"
+  local plugin_name="agents"
+  if [ -d "$config_dir/plugins/sml-agents" ]; then
+    plugin_name="sml-agents"
+  fi
+  local plugin_dir="$config_dir/plugins/$plugin_name"
+
   if [ "$UNINSTALL" = true ]; then
-    unlink_if_repo "$base/GLOBAL.md"
-    uninstall_dir_links "$base/agents"
-    uninstall_dir_links "$base/skills"
+    unlink_if_repo "$gemini_dir/GEMINI.md"
+    uninstall_dir_links "$skills_dir"
+    if [ -f "$plugin_dir/plugin.json" ] && grep -Fq "\"managed_by\": \"$REPO_ROOT\"" "$plugin_dir/plugin.json"; then
+      if [ "$DRY_RUN" = true ]; then
+        echo "[dry-run] rm -rf $plugin_dir/agents $plugin_dir/plugin.json"
+      else
+        rm -rf "$plugin_dir/agents" "$plugin_dir/plugin.json"
+        echo "removed: Antigravity plugin files in $plugin_dir"
+      fi
+    fi
   else
-    link_item "$REPO_ROOT/prompts/GLOBAL.md" "$base/GLOBAL.md"
-    install_agents_into "$base/agents"
-    install_skills_into "$base/skills"
-    echo "note: optionally link $REPO_ROOT/prompts/GLOBAL.md -> $TARGET_HOME/.gemini/GEMINI.md if your Antigravity setup reads GEMINI.md"
+    if [ -f "$gemini_dir/GEMINI.md" ] && [ ! -L "$gemini_dir/GEMINI.md" ]; then
+      if [ "$DRY_RUN" = true ]; then
+        echo "[dry-run] mv $gemini_dir/GEMINI.md $gemini_dir/GEMINI.md.bak"
+      else
+        mv "$gemini_dir/GEMINI.md" "$gemini_dir/GEMINI.md.bak"
+        echo "backed up: $gemini_dir/GEMINI.md -> $gemini_dir/GEMINI.md.bak"
+      fi
+    fi
+    link_item "$REPO_ROOT/prompts/GLOBAL.md" "$gemini_dir/GEMINI.md"
+    install_skills_into "$skills_dir"
+
+    local roles=()
+    local f base name
+    for f in "$REPO_ROOT"/agents/*.md; do
+      [ -f "$f" ] || continue
+      base="$(basename "$f")"
+      name="${base%.md}"
+      if include_agent "$name"; then
+        roles+=("$name")
+      fi
+    done
+    if [ "$DRY_RUN" = true ]; then
+      echo "[dry-run] python3 $REPO_ROOT/scripts/sync-agy-agents.py --src $REPO_ROOT/agents --plugin-dir $plugin_dir --skills-dir $skills_dir --plugin-name $plugin_name --roles ${roles[*]}"
+    else
+      python3 "$REPO_ROOT/scripts/sync-agy-agents.py" \
+        --src "$REPO_ROOT/agents" \
+        --plugin-dir "$plugin_dir" \
+        --skills-dir "$skills_dir" \
+        --plugin-name "$plugin_name" \
+        --roles "${roles[@]}"
+    fi
   fi
 }
 
