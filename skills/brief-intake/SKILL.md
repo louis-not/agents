@@ -1,60 +1,42 @@
 ---
 name: brief-intake
 description: >-
-  Main session: ask every open question in one batch with defaults, then play back the brief plus the execution plan for confirmation. Called from orchestrate.
+  Main session: ask every open question in one batch with recommended defaults, then play back
+  the brief and execution plan for confirmation. Called from orchestrate.
 ---
 
 # Brief Intake
 
-Goal: by the end, nothing in the brief is left to guess. Execution can then run without stopping for questions.
+Eliminate ambiguity upfront so execution runs uninterrupted.
 
-## 1. Read first, then ask
-- Read the whole brief, the repo's `CLAUDE.md`, its docs, specs or mockups, and the code the feature touches.
-- Anything the code, docs or an obvious convention already answers is not a question. Decide it and record it as an assumption.
+## 1. Recon
+Read the request, repo instructions, specs/mockups, and touched code. Resolve anything already answered by code/conventions and log it as an assumption.
 
-## 2. Find the ambiguities
-Go through each category. Note every point where two reasonable engineers could build different things:
+## 2. Audit ambiguities
+Check where two reasonable engineers could diverge:
+- **Goal & scope:** user, success metric, in-scope vs out-of-scope, MVP vs later.
+- **Behavior & edges:** main/alt flows, empty/error/loading/limits/duplicates/permissions/offline.
+- **Data & interfaces:** schemas, migrations, retention, APIs, auth, third-party limits.
+- **UI & NFRs:** design source, copy/i18n, devices, performance, security, cost.
+- **Delivery & testing:** environments, flags, acceptance criteria, test data.
 
-| Category | Ask about |
-|---|---|
-| Goal | Who it's for, what problem it solves, how success is measured |
-| Scope | What's in, what's explicitly out, MVP vs later |
-| Behavior | Main flow, alternate flows, what each screen or endpoint does |
-| Edge cases | Empty, error, loading, limits, duplicates, permissions, offline |
-| Data | Sources, schema changes, migrations, existing data, retention |
-| Interfaces | APIs consumed or exposed, auth, third-party services, rate limits |
-| UI | Layout source (mockup or design system), copy, languages (ID/EN), devices |
-| Non-functional | Performance, security, cost, observability |
-| Delivery | Environments, feature flags, deadlines, what "done" means |
-| Testing | Acceptance criteria, test data, who checks what |
+## 3. Ask once
+- Number questions grouped by category, highest-impact first, with a recommended default for each.
+- Pair with `orchestrate` §1 execution-shape question in the same round.
 
-## 3. Ask once, in one batch
-- Group the questions by category and number them.
-- Give a recommended default for each, so the user can answer "all defaults except 4".
-- Use `AskUserQuestion` for choices between 2-4 clear options (up to 4 questions per call). Put the rest in plain text in the same turn.
-- Put the questions that change the most work first.
-- When run from `orchestrate`, the execution-shape question (`orchestrate` §1) goes first in the same round. Don't add a second round for it.
-
-## 4. Play back the brief
-After the answers, write this for confirmation. Track definitions are in `orchestrate` §2.
-
+## 4. Play back & gate
+Output for confirmation (save to planning dir if repo uses one):
 ```
 ## Brief: <feature>
-Track: Track 1 (Light) | Track 2 (Standard) | Track 3 (Heavy)
+Track: 1 (Light) | 2 (Standard) | 3 (Heavy)
 Goal: <one sentence>
 In scope: <bullets>
 Out of scope: <bullets>
 Acceptance criteria:
-  1. <testable statement>
-  2. ...
-Execution: <the chosen proposal block from orchestrate §1>
-Assumptions: <decisions you made without asking>
-Open risks: <anything still uncertain, and how it'll be handled>
+  1. <observable, testable claim with exact value/output>
+Execution: <chosen proposal block from orchestrate §1>
+Assumptions: <defaults chosen without asking>
+Open risks: <uncertainties + mitigation>
 ```
-
-- Each acceptance criterion must be testable: one observable claim with its number or exact output. If you can't write the check, the brief has a gap: ask about it now.
-- Track 3: also list the shared decisions every submodule depends on (types, formats, constants, error codes, budgets). They become wave 0 and are frozen at G0.
-- If the repo keeps planning docs (for example `todos/planned/<n>-<slug>/`), save the brief there as `<n>-brief.md`.
-
-## 5. Gate
-Start execution only after the user confirms. A question that surfaces mid-build and only the user can answer goes to `owner-questions.md` with a provisional default; the build continues on the default. If they change something, update the brief and play back only the changes.
+- Track 3: list shared decisions (types, constants, error codes, budgets) frozen in Wave 0 / G0.
+- Start only after user confirms. Mid-build user-only product rules go to `owner-questions.md` with a provisional default so work continues.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Self-tests for plan.py. No agents, no network. Run after every edit of plan.py:
 
-    python3 -m unittest discover -s ~/Repositories/nexus-workspace/agents/scripts -p 'test_plan.py'
+    python3 -m unittest discover -s scripts -p 'test_plan.py'
 """
 import json
 import re

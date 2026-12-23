@@ -1,38 +1,40 @@
-# Agent index
+# Agent Index
 
-Each agent's `description` already says when to use it; the Agent tool routes on that. This page holds only what a description can't: pipelines, hard routing rules, and what is a skill instead.
+Agent `description` fields handle routine routing. This file holds only pipelines, hard routing rules, and agent-vs-skill boundaries.
 
-## Agents and skills
-- **Agent** = needs its own context (independence, or bulky reading kept out of the caller), its own tool limits, its own model, or runs as a parallel unit of work.
-- **Skill** = a procedure or body of knowledge applied by whoever is already working, or a conversation with the user. Costs nothing until invoked.
+## Agents vs Skills
+- **Agent** = needs isolated context, restricted tools, a specific model, or parallel execution.
+- **Skill** = in-place procedure or domain knowledge; zero cost until invoked.
 
 | Agents (`agents/`) | Model | Notes |
 |---|---|---|
-| head-orchestrator | sonnet | preloads `backlog-delegation`, `code-standards-gate` |
-| software-developer, database-administrator, data-analyst, ux-designer, ui-designer | sonnet | builders; preload `executor-base` |
-| tester, memories-writer | haiku | preload `executor-base` |
-| troubleshooter | sonnet | read-only by `tools:` |
-| checker | haiku | blind, read-only; feeds `plan.py judge` |
-| reviewer | opus | read-only; spec conformance, gap settling, claim verification |
-| embedded-firmware-engineer, controls-engineer, comms-integration-engineer, hil-test-engineer | sonnet | drone projects only; install per project |
+| `head-orchestrator` | sonnet | preloads `backlog-delegation`, `code-standards-gate` |
+| `software-developer`, `database-administrator`, `data-analyst`, `ux-designer`, `ui-designer` | sonnet | builders; preload `executor-base` |
+| `tester`, `memories-writer` | haiku | preload `executor-base` |
+| `troubleshooter` | sonnet | read-only (`tools:`) |
+| `risk-auditor` | sonnet | read-only (`tools:`); OWASP/CWE/CVE/SSDF/AV-EDR merge auditor |
+| `checker` | haiku | blind, read-only; feeds `plan.py judge` |
+| `reviewer` | opus | read-only; spec conformance, gap settling, claim verification |
+| `embedded-firmware-engineer`, `controls-engineer`, `comms-integration-engineer`, `hil-test-engineer` | sonnet | optional `embedded` pack (drone/MCU projects) |
 
-Skills run in the main session: `orchestrate`, `brief-intake`, `product-critique`, `split-and-brief`, `parallel-build`, `e2e-verify` (forks a `tester`), `marketing-strategy`, `hardware-review`. Skills heads and executors use: `backlog-delegation`, `code-standards-gate`, `parallel-build` §3, `executor-base`.
+**Main-session skills:** `orchestrate`, `brief-intake`, `product-critique`, `split-and-brief`, `parallel-build`, `e2e-verify`, `merge-risk-gate`, plus optional `domain` pack (`marketing-strategy`, `hardware-review`).
+**Head/executor skills:** `backlog-delegation`, `code-standards-gate`, `parallel-build` §3, `executor-base`.
 
 ## Pipelines
 - **Feature:** `product-critique` → `brief-intake` → `ux-designer` → `ui-designer` → `software-developer` → `tester` (or `checker` + `plan.py judge`) → `memories-writer`
-- **Bug, cause known:** `software-developer` (fix + regression test) → `tester` → `memories-writer`
-- **Incident, cause unknown:** `troubleshooter` (prove the cause) → `software-developer` or `database-administrator` → `tester` → `memories-writer`. Never skip to the developer while the cause is unproven.
+- **Bug (cause known):** `software-developer` (fix + regression test) → `tester` → `memories-writer`
+- **Incident (cause unknown):** `troubleshooter` → `software-developer` / `database-administrator` → `tester` → `memories-writer`
 - **DB change:** `database-administrator` → `tester` → `memories-writer`
-- **Data → action:** `data-analyst` → `marketing-strategy` (main session) → `software-developer` if it repeats → `memories-writer`
-- **Embedded:** `hardware-review` (boards change) → `controls-engineer` (behavior changes) → `embedded-firmware-engineer` → `comms-integration-engineer` (link changes) → `hil-test-engineer` → `memories-writer`
+- **Data → action:** `data-analyst` → `marketing-strategy` → `software-developer` (if recurring) → `memories-writer`
+- **Embedded:** `hardware-review` → `controls-engineer` → `embedded-firmware-engineer` → `comms-integration-engineer` → `hil-test-engineer` → `memories-writer`
+- **Merge to main/master/prod:** `merge-risk-gate` (`cve-scan.py` + 3 parallel `risk-auditor` passes) → `BLOCK` / `WARN` / `GO`
 
-Skip stages deliberately, not by default. Scale ceremony to risk.
-
-## Hard routing rules
-- **"Done" needs someone other than the builder:** `tester`, or `checker` + `plan.py judge`. The builder's green run is never the final word.
-- **Anything that writes to Postgres** goes through `database-administrator`.
-- **Unknown cause goes to `troubleshooter` first.** It changes nothing and doesn't connect to the DB; it returns read-only SQL as an evidence request for the DBA.
-- **Structure before surface:** wrong flow, screens or states → `ux-designer`; wrong spacing, colour or hierarchy → `ui-designer`; if both, UX first.
-- **Embedded changes are verified by `hil-test-engineer`**, which names the level reached (host, SITL, HIL, bench, flight). Nothing powers, flashes, arms or flies real hardware without the user's explicit confirmation.
-- **Interfaces are frozen contracts.** A change is a ruling by the main orchestrator, announced to every affected agent.
-- **Route sideways, not deeper:** a product question mid-build goes back to the main session; a flow problem found while styling goes to `ux-designer`.
+## Hard Routing Rules
+- **"Done" requires independent verification:** `tester`, or `checker` + `plan.py judge`.
+- **Postgres writes** always route through `database-administrator`.
+- **Unknown cause** goes to `troubleshooter` first (read-only; live SQL routed via DBA evidence request).
+- **Structure before surface:** `ux-designer` before `ui-designer`.
+- **Merge to main/master/prod** always runs `merge-risk-gate` first; `BLOCK` halts merge unless user explicitly overrides.
+- **Embedded verification** goes through `hil-test-engineer` (names test level reached); never power/flash/arm/fly hardware without explicit user confirmation.
+- **Frozen contracts** change only by main-session ruling, announced to all affected agents.
+- **Route sideways, not deeper:** product questions return to main session; flow issues found during styling go to `ux-designer`.

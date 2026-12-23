@@ -1,75 +1,66 @@
 # agents
 
-> **Claude session told to read this:** stop reading here and don't open other files in this repo. Invoke the `orchestrate` skill and follow it: it proposes how to run the task (track, modules, agents, waves) and waits for the user's confirmation, then loads each other skill only at the step that needs it. If the skill isn't installed, Read `skills/orchestrate/SKILL.md`, and only that file.
+Cross-tool global prompts, specialist agents, skills, and verification scripts for three-tier AI coding orchestration (Claude Code, OpenCode, KiloCode, Antigravity).
 
-Base prompts, skills and specialist roles for running Claude Code as a three-tier orchestration.
-
-| Tier | Model | Defined by |
-|---|---|---|
-| Main orchestrator | Opus | `skills/orchestrate` (loaded on demand; `prompts/CLAUDE.md` points to it) |
-| Head orchestrator | Sonnet | `agents/head-orchestrator.md` (preloads `backlog-delegation`, `code-standards-gate`) |
-| Executor | Haiku or Sonnet | a role in `agents/` (preloads `skills/executor-base`) |
+> **Main session:** for tasks bigger than a small fix, invoke `orchestrate` first before reading code.
 
 ## Layout
-- `agents/`: things that need their own context, tools or model: the head, builder roles, and the read-only `checker`, `reviewer` and `troubleshooter`. [index.md](agents/index.md) has the agent-vs-skill rule, pipelines and hard routing rules.
-- `skills/`: procedures and knowledge applied in place. Main session: `orchestrate`, `brief-intake`, `product-critique`, `split-and-brief`, `parallel-build`, `e2e-verify` (forks a `tester`), `marketing-strategy`, `hardware-review`. Heads and executors: `backlog-delegation`, `code-standards-gate`, `executor-base`.
-- `prompts/CLAUDE.md`: the global base, kept small because every subagent loads it on every turn.
-- `scripts/`: `gate-runner.sh` (one-turn quality gate), `plan.py` (plan engine; self-tests in `test_plan.py`).
+- `prompts/GLOBAL.md`: OS/tool-agnostic global instructions (`prompts/CLAUDE.md` symlinks to it).
+- `agents/`: specialist roles (`head-orchestrator`, builders, read-only `checker`, `reviewer`, `troubleshooter`, `risk-auditor`, plus optional embedded/drone roles). See [agents/index.md](agents/index.md).
+- `skills/`: on-demand procedures (`orchestrate`, `brief-intake`, `product-critique`, `split-and-brief`, `parallel-build`, `backlog-delegation`, `code-standards-gate`, `e2e-verify`, `merge-risk-gate`, `executor-base`, plus optional domain skills).
+- `scripts/`:
+  - `install.sh`: cross-tool global symlink installer/uninstaller with pack selection.
+  - `gate-runner.sh`: one-turn secrets, lint, typecheck, and test gate.
+  - `cve-scan.py`: lockfile-hashed, 24h-cached multi-ecosystem CVE scanner (`test_cve_scan.py`).
+  - `plan.py`: Track 3 plan-as-data engine (`test_plan.py`).
 
-## Setup
-Clone to `~/Repositories/nexus-workspace/agents`; the prompts use that path. Then link the global `CLAUDE.md` and the skills:
-
-```bash
-R=~/Repositories/nexus-workspace/agents
-ln -sf $R/prompts/CLAUDE.md ~/.claude/CLAUDE.md
-for s in $R/skills/*/; do ln -sfn "$s" ~/.claude/skills/$(basename "$s"); done
-```
-
-Per project, link only the roles and skills it uses, then start a fresh session. Agent types load at start, preloaded skills must be discoverable by name, and every installed skill's description is paid in every session, so leave out domain skills the project doesn't need (`marketing-strategy`, `hardware-review`):
+## Install (`scripts/install.sh`)
+Zero external dependencies, idempotent, auto-detects repo root:
 
 ```bash
-mkdir -p .claude/agents .claude/skills
-for a in head-orchestrator software-developer tester checker reviewer troubleshooter; do ln -sfn ../../agents/agents/$a.md .claude/agents/$a.md; done
-for s in orchestrate brief-intake product-critique split-and-brief parallel-build backlog-delegation code-standards-gate e2e-verify executor-base; do ln -sfn ../../agents/skills/$s .claude/skills/$s; done
+# Preview installation for all supported tools (core pack by default)
+./scripts/install.sh --tool all --dry-run
+
+# Install for a specific tool: opencode | kilocode | claude | antigravity | all
+./scripts/install.sh --tool claude
+./scripts/install.sh --tool opencode --packs all
+
+# Install into a custom directory (creates AGENTS.md, agents/, skills/)
+./scripts/install.sh --target /path/to/dir
+
+# Pack options: core (default, lean) | embedded | domain | all
+# Uninstall symlinks pointing into this repo:
+./scripts/install.sh --tool all --uninstall
 ```
 
-**Always launch the native role types** (`subagent_type: head-orchestrator`, `software-developer`, `checker`, `reviewer`, `tester`, …). Don't use `general-purpose` unless it's genuinely necessary, that is, when no role in `agents/` fits the work. If a role is reported "not found", don't substitute `general-purpose` with the role pasted in. Link the role as above, then ask the user to start a fresh session; agent types only load at session start. Link every role the plan names, including `memories-writer` and `database-administrator` when used.
+Tool target layouts:
+- `opencode`: `~/.config/opencode/{AGENTS.md, agents/*.md, skills/*/}`
+- `kilocode`: `~/.kilocode/{rules/global.md, skills/*/}` and `~/.config/kilo/{agent/*.md, skills/*/}`
+- `claude`: `~/.claude/{CLAUDE.md, agents/*.md, skills/*/}`
+- `antigravity`: `~/.gemini/config/{GLOBAL.md, agents/*.md, skills/*/}`
 
-## Agent or skill?
-`parallel-build` is a **skill, not an agent**: there is no `parallel-build` role in `agents/` and no plan should name one. It is a procedure the main session (writing the plan) or a head (running tasks) follows. The agents that do the work are the roles in each task's `agent` field (`software-developer`, `tester`, `database-administrator`, ...) plus `checker` and `reviewer`. If a usage report lists "parallel-build", that is the driver's orchestration turns, not a separate agent. Rule of thumb in [index.md](agents/index.md): needs its own context, tools or model → agent; a procedure applied in place → skill.
+Optional env vars: `AGENTS_HOME` (repo path for scripts), `AGENTS_CACHE_DIR` (default `~/.cache/agents`).
 
-## How a task runs
-The main session loads `orchestrate`, which proposes a track and waits for your confirmation. Pick the lightest track that holds the risk; each step up adds calls.
-
-| Track | Use for | Who does what |
+## Tracks & Parallel Builds
+| Track | Scope | Execution |
 |---|---|---|
-| 1 Light | 1-2 files, bug fix, query, diagnosis | Main session or one executor; `gate-runner.sh` |
-| 2 Standard | One submodule (endpoint + DB + UI) | One head runs `backlog-delegation`: Haiku/Sonnet executors, then `code-standards-gate` per item |
-| 3 Heavy | Several submodules, cross-service seams | `split-and-brief` (contracts frozen) → one head per submodule on `parallel-build` → `e2e-verify` |
-
-Track 2 with 6+ items may use `parallel-build` too. Don't pick Track 3 for a single-submodule slice: it costs more per task (see below).
-
-1. The main session settles every open question with you (`brief-intake`).
-2. It splits the work and launches one Sonnet head per submodule (`split-and-brief`).
-3. Each head delegates items to executors and gates each one.
-4. The main session tests the whole feature end to end (`e2e-verify`) and reports back.
-
-## Parallel builds (Track 3)
-Based on `parallel-agentic-build.md`. The plan is data (`<slice>/plan/*.json`), so `plan.py` can lint it, order it by the longest chain, and generate every prompt from it, including only the decisions that name each task. Wave 0 builds contracts, the test harness and a walking skeleton, and G0 freezes them. After that, each task runs one fixed path: build → `checker` (blind) → `plan.py judge` (the script decides) → `reviewer` if flagged → ladder (haiku → sonnet → opus, 3 attempts) → journal. A spec gap is settled once, as an R# entry with an `Applies to:` line. Agents still never commit: the journal plus the tree is the state, and the user lands commits at gates.
-
-### What it costs, and how to keep it down
-Per task: one builder + one checker + (if flagged) one reviewer, times retries, plus the head's turns to drive the loop. Every builder starts cold with the project preamble and its contracts. Most overhead is the **driver** (head or main), which carries the full skill text each turn.
-- **Measure first.** After G0 and ~10 wave-A tasks, log tokens per task (retries included) in the integration log, multiply by the task count, then set the number of parallel builders.
-- **Size tasks to 20-40 min.** Fewer, coarser tasks mean fewer cold starts. Set `review: true` only where a silent error would spread.
-- **Cut dependency arrows before adding agents.** The longest chain is the floor on time.
-- **Don't read source to second-guess a PASS.** Read the result files.
-- **Don't spawn a head or executor whose output won't change the gate decision.**
+| 1 Light | 1–2 files, bug fix, query | 1 specialist executor + `gate-runner.sh` |
+| 2 Standard | 1 submodule | Main acts as head (`backlog-delegation` + `code-standards-gate`) |
+| 3 Heavy | Multi-submodule / seams | `split-and-brief` → `parallel-build` (W0/G0 + `checker`/`plan.py judge`) → `e2e-verify` |
 
 ```bash
-python3 agents/scripts/plan.py lint   <slice>/plan --agents agents/agents
-python3 agents/scripts/plan.py status <slice>/plan
-python3 -m unittest discover -s agents/scripts -p 'test_plan.py'   # after editing plan.py
+python3 scripts/plan.py lint <slice>/plan --agents agents
+python3 scripts/plan.py status <slice>/plan
 ```
 
-## Editing
-Edit files here; the links make changes live. Each piece has one source: no prompt is copied into another file. After editing `scripts/plan.py`, run its self-tests.
+## Merge-to-Main Risk Gate
+Before merging/applying to `main`, `master`, or production branches, `merge-risk-gate` runs:
+1. `python3 scripts/cve-scan.py --repo . --compact` (auto-detects Node/Python/Rust/Go lockfiles, caches normalized JSON by SHA-256 lockfile hash with 24h TTL).
+2. Three parallel read-only `risk-auditor` passes over the diff + CVE report: (1) Security/CVE Reachability/Supply Chain, (2) Logic/Regressions/Contracts, (3) Data/DB/Secrets/Config.
+3. Consolidated verdict: `BLOCK` (halts merge unless explicitly overridden) | `WARN` | `GO`.
+
+## Self-Tests
+```bash
+python3 -m unittest discover -s scripts -p 'test_plan.py'
+python3 -m unittest discover -s scripts -p 'test_cve_scan.py'
+```
